@@ -6,7 +6,8 @@ import type { FastifyInstance } from "fastify";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { ClipService } from "../application/clip-service.js";
+import type { CaptureMode, CaptureRouter } from "../application/capture-router.js";
+import { ClipError } from "../domain/errors.js";
 import type { AppConfig } from "../config/env.js";
 import type { PluginRegistry } from "../domain/clip.js";
 import { renderHomePage } from "../web/home-page.js";
@@ -14,10 +15,10 @@ import { renderHomePage } from "../web/home-page.js";
 export async function registerRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  clipService: ClipService,
   pluginRegistry: PluginRegistry,
   store: TaskStore,
   queue: TaskQueue,
+  capture?: CaptureRouter,
 ): Promise<void> {
   app.addHook("onRequest", async (request, reply) => {
     if (!request.url.split("?")[0]?.startsWith("/api/") || !config.server.apiToken) return;
@@ -53,7 +54,7 @@ export async function registerRoutes(
       .header("Pragma", "no-cache")
       .header("Expires", "0")
       .type("text/html; charset=utf-8")
-      .send(renderHomePage());
+      .send(renderHomePage(Boolean(capture)));
   });
 
   app.get("/health", async () => ({
@@ -98,6 +99,19 @@ export async function registerRoutes(
         }
         await new Promise(resolve => setTimeout(resolve, 25));
       }
+    },
+  );
+  app.post<{ Body: { url: string; policy?: DuplicatePolicy; mode?: CaptureMode } }>(
+    "/api/capture", { schema: { body: { ...bodySchema, properties: {
+      ...bodySchema.properties, mode: { type: "string", enum: ["auto", "note", "download"] },
+    } } } },
+    async (request, reply) => {
+      const { url, mode = "auto", policy = config.runtime.duplicatePolicy } = request.body;
+      if (!capture && mode === "download") throw new ClipError("DOWNLOAD_DISABLED", "NAS 下载尚未配置", 503);
+      const download = await capture?.submit(url, mode);
+      return reply.code(202).send(download
+        ? { destination: "download", ...download }
+        : { destination: "note", task: queue.submit(url, policy) });
     },
   );
   app.post<{ Body: { url: string; policy?: DuplicatePolicy } }>(

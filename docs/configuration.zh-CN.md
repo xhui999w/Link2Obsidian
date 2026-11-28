@@ -1,5 +1,16 @@
 # 配置说明
 
+### 接入 nas-dl 下载中心
+
+先更新 nas-dl 的 API 服务。在 nas-dl 中设置 `NASFLOW_LINK2OBSIDIAN_TOKEN`，使用至少 32 个字符的随机值。Link2Obsidian 的 `L2O_NAS_DL_TOKEN` 使用同一值，`L2O_API_TOKEN` 继续用于网页和原采集 API。新增这几项后重新创建容器。
+
+| 配置项 | 用途 |
+| --- | --- |
+| `L2O_NAS_DL_URL` | Link2Obsidian 容器能访问的 nas-dl API 地址，例如 `http://nasflow-api:8888`（同一 Docker 网络）或 NAS 的 `18888` 端口 |
+| `L2O_NAS_DL_DASHBOARD_URL` | 可选，浏览器访问的 nas-dl 下载中心地址 |
+
+启用后首页可选择「自动识别」「存为笔记」或「下载原文件」。自动识别支持 YouTube、哔哩哔哩、抖音、TikTok、Instagram Reels 的单条视频链接，以及 PDF、Office、CSV、EPUB 等文档和 MP4 等视频直链。对没有扩展名的链接会尝试读取响应头。X 帖子默认走笔记流程，明确是视频时可以选择下载。下载进度在 nas-dl，文章仍按平台和收藏时间写入 Vault。原 `/api/clips`、`/api/tasks` 保持笔记功能，自动识别使用 `POST /api/capture`。
+
 复制模板：
 
 ```bash

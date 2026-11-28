@@ -7,6 +7,7 @@ import { registerRoutes } from "./api/routes.js";
 import { createAiEnhancer } from "./ai/create-ai-enhancer.js";
 import type { AiEnhancer } from "./ai/types.js";
 import { ClipService } from "./application/clip-service.js";
+import { CaptureRouter } from "./application/capture-router.js";
 import { KeywordTopicClassifier } from "./application/topic-classifier.js";
 import type { AppConfig } from "./config/env.js";
 import type {
@@ -72,8 +73,10 @@ export async function buildApp(
   );
 
   const queue = new TaskQueue(store, clipService);
+  const capture = config.nasDl ? new CaptureRouter(config.nasDl) : undefined;
   app.addHook("onClose", async () => {
     await queue.close();
+    await capture?.close();
     await loader.close();
     if (imageLocalizer instanceof HttpImageLocalizer) await imageLocalizer.close();
     store.close();
@@ -107,7 +110,7 @@ export async function buildApp(
     });
   });
 
-  await registerRoutes(app, config, clipService, pluginRegistry, store, queue);
+  await registerRoutes(app, config, pluginRegistry, store, queue, capture);
   queue.start();
 
   return app;
