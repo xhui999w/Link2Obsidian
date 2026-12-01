@@ -105,27 +105,32 @@ export class SocialVideoProbe {
 
   private async findX(post: URL): Promise<boolean> {
     const endpoint = new URL(xFallbackUrl(post.href)!);
-    const retries = this.xEgress ? [true, false] : [false];
+    const retries = [Boolean(this.xEgress), false];
     for (const useProxy of retries) {
       try {
         const dispatcher = useProxy && this.xEgress
           ? this.xAgent ??= new ProxyAgent(await this.xEgress.open())
           : this.directAgent ??= new ProxyAgent(await this.direct.open());
-        const response = await this.lookup(endpoint, { dispatcher, signal: AbortSignal.timeout(3_500) });
+        const response = await this.lookup(endpoint, { dispatcher, signal: AbortSignal.timeout(4_000) });
         if (!response.ok) { await response.body?.cancel(); continue; }
         const result = xHasVideo(JSON.parse(await readText(response, 512 * 1024)), post);
         if (result !== undefined) return result;
-      } catch { /* Try the other configured network route. */ }
+      } catch { /* The next attempt uses the direct route. */ }
     }
     throw new ClipError("SOURCE_TYPE_UNAVAILABLE", "暂时无法读取这条 X 帖子的媒体信息，请确认它公开可访问后重试。", 502);
   }
 
   private async findToutiao(original: URL): Promise<Video | undefined> {
-    const isArticle = /^\/(?:article|group)\/\d+\/?$/;
-    let current = isArticle.test(original.pathname) ? new URL(original.pathname, "https://m.toutiao.com") : original;
+    let current = original;
+    const checkedAliases = new Set<string>();
     const dispatcher = this.directAgent ??= new ProxyAgent(await this.direct.open());
     const signal = AbortSignal.timeout(6_000);
     for (let hop = 0; hop <= 4; hop++) {
+      const articleId = current.pathname.match(/^\/(?:article|group)\/(\d+)\/?$/)?.[1];
+      if (articleId && toutiaoHosts.has(current.hostname) && !checkedAliases.has(articleId)) {
+        checkedAliases.add(articleId);
+        current = new URL(`/article/${articleId}/`, "https://m.toutiao.com");
+      }
       await validatePublicUrl(current.href);
       const video = toutiaoVideoPage(current);
       if (video) return { url: video, kind: "video" };
@@ -136,8 +141,7 @@ export class SocialVideoProbe {
           ? webUrl(response.headers.get("location"), current) : undefined;
         if (redirect) {
           await response.body?.cancel();
-          current = toutiaoHosts.has(redirect.hostname) && /^\/group\/\d+\/?$/.test(redirect.pathname)
-            ? new URL(redirect.pathname, "https://m.toutiao.com") : redirect;
+          current = redirect;
           continue;
         }
         if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) {

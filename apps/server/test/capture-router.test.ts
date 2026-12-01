@@ -34,18 +34,20 @@ test("automatically routes X videos and Toutiao shares, leaving text posts for t
   await new Promise<void>(resolve => api.listen(0, "127.0.0.1", resolve));
   const address = api.address();
   assert.ok(address && typeof address === "object");
+  let xVideoLookups = 0;
   const probe = new SocialVideoProbe(undefined, true, async (url) => {
     if (url.hostname === "api.fxtwitter.com") {
       const status = url.pathname.split("/").at(-1);
+      if (status === "123" && ++xVideoLookups === 1) return new Response(null, { status: 503 });
       if (status === "404") return new Response(null, { status: 404 });
       return Response.json({ code: 200, tweet: { id: status,
         media: status === "123" ? { videos: [{ type: "video" }] } : { photos: [{ type: "photo" }] } } });
     }
     if (url.hostname === "m.toutiao.com" && url.pathname === "/is/abc/") {
-      return new Response(null, { status: 302, headers: { location: "https://www.toutiao.com/video/456/?tracking=share" } });
+      return new Response(null, { status: 302, headers: { location: "https://www.toutiao.com/article/456/?tracking=share" } });
     }
-    if (url.hostname === "m.toutiao.com" && url.pathname === "/article/789/") {
-      return new Response(null, { status: 302, headers: { location: "https://www.toutiao.com/video/789/" } });
+    if (url.hostname === "m.toutiao.com" && /^\/article\/(456|789)\/$/.test(url.pathname)) {
+      return new Response(null, { status: 302, headers: { location: `https://www.toutiao.com${url.pathname.replace("/article/", "/video/")}` } });
     }
     return new Response('<article>Article text</article><aside><video src="https://example.com/recommended.mp4" /></aside>',
       { headers: { "content-type": "text/html" } });
