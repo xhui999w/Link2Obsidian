@@ -8,6 +8,7 @@ import { createAiEnhancer } from "./ai/create-ai-enhancer.js";
 import type { AiEnhancer } from "./ai/types.js";
 import { ClipService } from "./application/clip-service.js";
 import { CaptureRouter } from "./application/capture-router.js";
+import { SocialVideoProbe } from "./application/social-video.js";
 import { KeywordTopicClassifier } from "./application/topic-classifier.js";
 import type { AppConfig } from "./config/env.js";
 import type {
@@ -73,7 +74,8 @@ export async function buildApp(
   );
 
   const queue = new TaskQueue(store, clipService);
-  const capture = config.nasDl ? new CaptureRouter(config.nasDl) : undefined;
+  const capture = config.nasDl ? new CaptureRouter(config.nasDl,
+    new SocialVideoProbe(config.runtime.proxyServer, config.runtime.xFallbackEnabled)) : undefined;
   app.addHook("onClose", async () => {
     await queue.close();
     await capture?.close();

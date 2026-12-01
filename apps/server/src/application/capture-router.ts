@@ -5,6 +5,7 @@ import { ClipError } from "../domain/errors.js";
 import { EgressProxy } from "../infrastructure/egress-proxy.js";
 import { validatePublicUrl } from "../infrastructure/url-security.js";
 import { extractUrlFromText, normalizeUrl } from "./clip-service.js";
+import { SocialVideoProbe, xPostUrl, toutiaoVideoPage } from "./social-video.js";
 
 export type CaptureMode = "auto" | "note" | "download";
 type DownloadKind = "video" | "video-file" | "document";
@@ -34,7 +35,7 @@ export function downloadKind(url: URL, manual = false): DownloadKind | undefined
       || /^\/(?:shorts|live)\/[\w-]{11}\/?$/.test(path)) return "video";
   }
   if (Object.hasOwn(videoPaths, host) && videoPaths[host]?.test(path)) return "video";
-  if (manual && ["x.com", "twitter.com"].includes(host) && /^\/\w+\/status\/\d+\/?$/.test(path)) return "video";
+  if (toutiaoVideoPage(url) || (manual && xPostUrl(url))) return "video";
   if (documentExtensions.test(path)) return "document";
   if (videoExtensions.test(path)) return "video-file";
   return undefined;
@@ -58,13 +59,25 @@ export class CaptureRouter {
   private readonly egress = new EgressProxy();
   private agent?: ProxyAgent;
 
-  constructor(private readonly config: NonNullable<AppConfig["nasDl"]>) {}
+  constructor(
+    private readonly config: NonNullable<AppConfig["nasDl"]>,
+    private readonly social = new SocialVideoProbe(),
+  ) {}
 
   async submit(input: string, mode: CaptureMode): Promise<{ id: string; kind: DownloadKind; dashboard?: string } | undefined> {
     if (mode === "note") return undefined;
-    const url = new URL(normalizeUrl(extractUrlFromText(input)));
+    let url = new URL(normalizeUrl(extractUrlFromText(input)));
     await validatePublicUrl(url.href);
-    const kind = downloadKind(url, mode === "download") ?? await this.probe(url);
+    url = toutiaoVideoPage(url) ?? (mode === "download" ? xPostUrl(url) : undefined) ?? url;
+    let kind = downloadKind(url, mode === "download");
+    if (!kind) {
+      const social = await this.social.find(url);
+      if (social) {
+        await validatePublicUrl(social.url.href);
+        ({ url, kind } = social);
+      }
+      else if (social === undefined) kind = await this.probe(url);
+    }
     if (!kind) {
       if (mode === "auto") return undefined;
       throw new ClipError("UNSUPPORTED_DOWNLOAD", "无法识别视频或文档。请使用支持的视频页，或可直接下载的文件链接。", 422);
@@ -113,5 +126,6 @@ export class CaptureRouter {
   async close(): Promise<void> {
     await this.agent?.destroy();
     await this.egress.close();
+    await this.social.close();
   }
 }
