@@ -11,6 +11,7 @@ export interface AppConfig {
     logLevel: LogLevel;
     apiToken?: string;
   };
+  nasDl?: { apiUrl: string; token: string; dashboardUrl?: string };
   storage: {
     vaultPath: string;
     outputDir: string;
@@ -100,6 +101,7 @@ export function loadConfig(): AppConfig {
       ),
       apiToken: process.env.L2O_API_TOKEN,
     },
+    nasDl: loadNasDl(),
     storage: {
       vaultPath: process.env.L2O_VAULT_PATH ?? "/vault",
       outputDir: process.env.L2O_OUTPUT_DIR ?? "Clippings",
@@ -140,6 +142,25 @@ export function loadConfig(): AppConfig {
       maxContentChars: integer("L2O_AI_MAX_CONTENT_CHARS", 12_000, 1),
     },
   };
+}
+
+function loadNasDl(): AppConfig["nasDl"] {
+  const api = process.env.L2O_NAS_DL_URL?.trim();
+  const token = process.env.L2O_NAS_DL_TOKEN?.trim();
+  if (!api && !token) return undefined;
+  if (!api || !token || token.length < 32 || !process.env.L2O_API_TOKEN?.trim()) {
+    throw new Error("NAS downloads require L2O_NAS_DL_URL, a long L2O_NAS_DL_TOKEN and L2O_API_TOKEN");
+  }
+  const dashboard = process.env.L2O_NAS_DL_DASHBOARD_URL?.trim();
+  return { apiUrl: webAddress(api), token, dashboardUrl: dashboard ? webAddress(dashboard) : undefined };
+}
+
+function webAddress(value: string): string {
+  const url = new URL(value);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("NAS download service addresses must be HTTP(S) URLs without credentials, query or fragment");
+  }
+  return url.href;
 }
 
 function resolveDefaultPluginsPath(): string {
