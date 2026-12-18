@@ -1,4 +1,4 @@
-export function renderHomePage(): string {
+export function renderHomePage(downloadEnabled = false): string {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -35,9 +35,9 @@ dialog{border:1px solid #dce4de;border-radius:12px;padding:24px;max-width:calc(1
 <body><main>
 <header><div class="brand"><img src="/assets/link2obsidian-icon.png" alt=""><div><h1>纳知库 <span class="version">V0.2</span></h1><p>链接 → Markdown → Obsidian</p></div></div>
 <form id="token-form" class="token"><label for="token" class="muted">API Token</label><input id="token" type="password" autocomplete="off" placeholder="启用鉴权时填写"><button type="submit">连接</button><button id="logout" type="button">清除</button></form></header>
-<section class="card" aria-labelledby="create-title"><h2 id="create-title">新建采集任务</h2><p>粘贴网页链接或分享文字，正文与图片直接保存到你的 Obsidian。</p>
+<section class="card" aria-labelledby="create-title"><h2 id="create-title">新建采集任务</h2><p>${downloadEnabled ? "粘贴链接或分享文字。网页存入 Obsidian，视频和文档交给 NAS 下载。" : "粘贴网页链接或分享文字，正文与图片直接保存到你的 Obsidian。"}</p>
 <form id="clip-form"><label class="label" for="url">网页链接</label><textarea id="url" required maxlength="8192" placeholder="https://… 或包含链接的分享文字"></textarea>
-<div class="controls"><div><label for="policy">重复文章</label> <select id="policy"><option value="skip">跳过（默认）</option><option value="overwrite">重新抓取并覆盖</option><option value="suffix">另存新版</option></select></div><button class="primary" id="submit" type="submit">保存到 Obsidian</button></div></form>
+<div class="controls"><div>${downloadEnabled ? '<label for="capture-mode">保存方式</label> <select id="capture-mode"><option value="auto">自动识别</option><option value="note">存为笔记</option><option value="download">下载原文件</option></select> ' : ''}<label for="policy">重复文章</label> <select id="policy"><option value="skip">跳过（默认）</option><option value="overwrite">重新抓取并覆盖</option><option value="suffix">另存新版</option></select></div><button class="primary" id="submit" type="submit">${downloadEnabled ? "提交链接" : "保存到 Obsidian"}</button></div></form>
 <p id="notice" class="notice" role="status" aria-live="polite"></p></section>
 <section class="card" aria-labelledby="history-title"><div class="history-header"><div><h2 id="history-title">最近任务 / 历史记录</h2><p id="count" class="muted">正在连接…</p></div><button id="refresh">刷新</button></div>
 <ul id="tasks" class="tasks"></ul><div class="pager"><button id="previous">上一页</button><span id="page" class="muted">1</span><button id="next">下一页</button></div></section>
@@ -122,9 +122,20 @@ dialog{border:1px solid #dce4de;border-radius:12px;padding:24px;max-width:calc(1
     event.preventDefault();var button=document.getElementById('submit');button.disabled=true;
     try{
       var policy=document.getElementById('policy').value;
-      if(policy==='overwrite' && !await confirmOverwrite())return;
-      await api('/api/tasks',{method:'POST',body:JSON.stringify({url:document.getElementById('url').value,policy:policy})});
-      document.getElementById('url').value='';offset=0;notice('任务已加入队列，可在下方查看进度');await refresh();
+      var mode=document.getElementById('capture-mode')?.value;
+      if(mode!=='download' && policy==='overwrite' && !await confirmOverwrite())return;
+      var url=document.getElementById('url').value;
+      var result=mode
+        ? await api('/api/capture',{method:'POST',body:JSON.stringify({url:url,policy:policy,mode:mode})})
+        : await api('/api/tasks',{method:'POST',body:JSON.stringify({url:url,policy:policy})});
+      document.getElementById('url').value='';
+      if(result.destination==='download'){
+        notice((result.kind==='document'?'文档':'视频')+'已加入 NAS 下载队列，任务 '+result.id.slice(0,8)+'。');
+        if(result.dashboard){
+          var link=element('a','',' 打开下载中心');link.href=result.dashboard;link.target='_blank';link.rel='noopener noreferrer';
+          document.getElementById('notice').appendChild(link);
+        }
+      }else{offset=0;notice('笔记任务已加入队列，可在下方查看进度');await refresh();}
     }catch(error){notice(error.message,true);}finally{button.disabled=false;}
   };
   document.getElementById('token-form').onsubmit=function(event){event.preventDefault();token=document.getElementById('token').value.trim();document.getElementById('token').value='';notice('正在连接…');refresh();};

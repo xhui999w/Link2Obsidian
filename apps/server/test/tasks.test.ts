@@ -76,6 +76,20 @@ test("task submission, skip, atomic overwrite, suffix and restart persistence", 
   assert.equal(bytes.includes(Buffer.from("第二版正文")), false);
 });
 
+test("the unified submission API preserves note queue and archive behavior", async t => {
+  const f = await fixture(t);
+  const app = await f.app();
+  const response = await app.inject({
+    method: "POST", url: "/api/capture", payload: { url: "https://example.com/story", mode: "note" },
+  });
+  assert.equal(response.statusCode, 202);
+  assert.equal(response.json().destination, "note");
+  const task = await settled(app, response.json().task.id);
+  assert.equal(task.status, "success");
+  assert.match(task.file, /^Clippings\/网页\//);
+  assert.match(await readFile(join(f.config.storage.vaultPath, task.file), "utf8"), /第一版正文/);
+});
+
 test("failed tasks retry independently, overwrite failure preserves original content", async t => {
   const f = await fixture(t), app = await f.app();
   const saved = (await app.inject({ method: "POST", url: "/api/clips", payload: { url: "https://example.com/fail" } })).json();
