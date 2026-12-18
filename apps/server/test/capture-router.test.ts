@@ -95,10 +95,19 @@ test("forwards only detected downloads with a dedicated bearer and rejects priva
   const router = new CaptureRouter({ apiUrl: `http://127.0.0.1:${address.port}`, token });
   try {
     const url = "https://93.184.216.34/report.pdf?name=a";
+    const video = "https://93.184.216.34/clip.mp4";
     assert.deepEqual(await router.submit(`分享 ${url}`, "auto"), { id, kind: "document", dashboard: undefined });
     assert.equal(await router.submit(url, "note"), undefined);
+    await assert.rejects(router.submit(url, "video"), { code: "WRONG_DOWNLOAD_TYPE" });
+    await assert.rejects(router.submit(video, "document"), { code: "UNSUPPORTED_DOWNLOAD" });
+    assert.equal((await router.submit(url, "document"))?.kind, "document");
+    assert.equal((await router.submit(video, "video"))?.kind, "video-file");
     await assert.rejects(router.submit("http://127.0.0.1/report.pdf", "auto"), /公网/);
-    assert.deepEqual(submitted, [["/api/integrations/link2obsidian/tasks", `Bearer ${token}`, { url, kind: "document" }]]);
+    assert.deepEqual(submitted, [
+      ["/api/integrations/link2obsidian/tasks", `Bearer ${token}`, { url, kind: "document" }],
+      ["/api/integrations/link2obsidian/tasks", `Bearer ${token}`, { url, kind: "document" }],
+      ["/api/integrations/link2obsidian/tasks", `Bearer ${token}`, { url: video, kind: "video-file" }],
+    ]);
   } finally {
     await router.close();
     await new Promise<void>(resolve => server.close(() => resolve()));

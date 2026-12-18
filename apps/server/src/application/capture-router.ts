@@ -7,7 +7,7 @@ import { validatePublicUrl } from "../infrastructure/url-security.js";
 import { extractUrlFromText, normalizeUrl } from "./clip-service.js";
 import { SocialVideoProbe, xPostUrl, toutiaoVideoPage } from "./social-video.js";
 
-export type CaptureMode = "auto" | "note" | "download";
+export type CaptureMode = "auto" | "note" | "download" | "video" | "document";
 type DownloadKind = "video" | "video-file" | "document";
 
 const documentExtensions = /\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|rtf|od[stp]|epub)$/i;
@@ -68,19 +68,28 @@ export class CaptureRouter {
     if (mode === "note") return undefined;
     let url = new URL(normalizeUrl(extractUrlFromText(input)));
     await validatePublicUrl(url.href);
-    url = toutiaoVideoPage(url) ?? (mode === "download" ? xPostUrl(url) : undefined) ?? url;
+    if (mode !== "document") {
+      url = toutiaoVideoPage(url) ?? (mode === "download" ? xPostUrl(url) : undefined) ?? url;
+    }
     let kind = downloadKind(url, mode === "download");
     if (!kind) {
-      const social = await this.social.find(url);
+      const social = mode === "document" ? undefined : await this.social.find(url);
       if (social) {
         await validatePublicUrl(social.url.href);
         ({ url, kind } = social);
       }
       else if (social === undefined) kind = await this.probe(url);
     }
+    if (mode === "document" && kind !== "document") {
+      throw new ClipError("UNSUPPORTED_DOWNLOAD", "请提交可直接下载的文档链接，例如 PDF 或 Word 文件。网页可保存为 Obsidian 笔记。", 422);
+    }
+    if (mode === "video" && kind === "document") {
+      throw new ClipError("WRONG_DOWNLOAD_TYPE", "这是文档链接，请从「文档采集」提交。", 422);
+    }
     if (!kind) {
       if (mode === "auto") return undefined;
-      throw new ClipError("UNSUPPORTED_DOWNLOAD", "无法识别视频或文档。请使用支持的视频页，或可直接下载的文件链接。", 422);
+      const message = mode === "video" ? "没有在这个链接中识别到可下载的视频。" : "无法识别视频或文档。请使用支持的视频页，或可直接下载的文件链接。";
+      throw new ClipError("UNSUPPORTED_DOWNLOAD", message, 422);
     }
     const endpoint = new URL("/api/integrations/link2obsidian/tasks", this.config.apiUrl);
     try {

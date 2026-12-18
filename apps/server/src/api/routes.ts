@@ -103,11 +103,11 @@ export async function registerRoutes(
   );
   app.post<{ Body: { url: string; policy?: DuplicatePolicy; mode?: CaptureMode } }>(
     "/api/capture", { schema: { body: { ...bodySchema, properties: {
-      ...bodySchema.properties, mode: { type: "string", enum: ["auto", "note", "download"] },
+      ...bodySchema.properties, mode: { type: "string", enum: ["auto", "note", "download", "video", "document"] },
     } } } },
     async (request, reply) => {
       const { url, mode = "auto", policy = config.runtime.duplicatePolicy } = request.body;
-      if (!capture && mode === "download") throw new ClipError("DOWNLOAD_DISABLED", "NAS 下载尚未配置", 503);
+      if (!capture && mode !== "auto" && mode !== "note") throw new ClipError("DOWNLOAD_DISABLED", "NAS 下载尚未配置", 503);
       const download = await capture?.submit(url, mode);
       return reply.code(202).send(download
         ? { destination: "download", ...download }
